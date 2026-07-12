@@ -1,0 +1,20 @@
+# Development Dockerfile for the Next.js frontend (hot reload, no production build).
+# The source tree is bind-mounted by docker-compose and `next dev` compiles on the
+# fly, so we only need dependencies installed in the image. node_modules is kept
+# inside the container via an anonymous volume so the host mount doesn't clobber it.
+FROM node:20-alpine
+
+RUN apk add --no-cache git
+
+WORKDIR /app
+
+# Install dependencies against the lockfile for reproducibility.
+COPY package.json package-lock.json* ./
+RUN npm install
+
+# Source is bind-mounted at runtime; copy as a fallback for non-mounted runs.
+COPY . .
+
+EXPOSE 3000
+
+CMD ["npm", "run", "dev"]

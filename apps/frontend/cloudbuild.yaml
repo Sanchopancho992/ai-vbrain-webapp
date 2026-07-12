@@ -1,0 +1,41 @@
+
+#gcloud builds submit --config cloudbuild.yaml
+steps:
+# Install dependencies and check for build errors
+- name: 'node:18'
+  entrypoint: 'bash'
+  args:
+    - '-c'
+    - |
+      npm install
+      npm run build
+      echo "Build check completed successfully"
+      # Alternative: For faster type-check only, replace 'npm run build' with:
+      # npx tsc --noEmit
+
+# Build the Docker image
+- name: 'gcr.io/cloud-builders/docker'
+  args: ['build', '-t', 'asia-east2-docker.pkg.dev/ai-vbrain/backendrepo/frontend:latest', '.']
+
+# Push the Docker image to Artifact Registry
+- name: 'gcr.io/cloud-builders/docker'
+  args: ['push', 'asia-east2-docker.pkg.dev/ai-vbrain/backendrepo/frontend:latest']
+
+# Deploy to Cloud Run
+- name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+  entrypoint: gcloud
+  args:
+    - 'run'
+    - 'deploy'
+    - 'mri-scanner-frontend'
+    - '--image=asia-east2-docker.pkg.dev/ai-vbrain/backendrepo/frontend:latest'
+    - '--region=asia-east1'
+    - '--platform=managed'
+    - '--allow-unauthenticated'
+    - '--set-env-vars=NEXT_PUBLIC_DOMAIN=https://api.ai-vbrain.com/'
+    - '--set-env-vars=NEXT_PUBLIC_HOST=api.ai-vbrain.com'
+    - '--set-env-vars=NEXT_PUBLIC_DOMAIN_CT=https://api.ai-vbrain.com/'
+    - '--set-env-vars=NEXT_PUBLIC_SERVERSIDE_API=https://api.ai-vbrain.com/'
+
+options:
+  logging: CLOUD_LOGGING_ONLY

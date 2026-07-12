@@ -1,0 +1,12 @@
+*.pem
+.env
+saved_models/
+saved_models_serving/
+.git/
+.gitignore
+**/__pycache__/
+*.pyc
+secrets/
+.docker-compose.yml
+.docker-compose.deploy.yml
+.docker-compose.dev.yml

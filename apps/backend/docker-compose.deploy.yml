@@ -1,0 +1,162 @@
+#This version of the docker-compose is supposed to be an exact copy of the version currently on the EC2 instance.
+#It should NOT be changed during local development
+#It should be changed if there is a necessary change on the docker compose stored in the EC2 which we want to record here.
+
+
+version: '3.8'
+
+name: backend_v0_with_serv_gpu
+
+services:
+  backend:
+    image:  ${BACKEND_REGISTRY}
+    ports:
+      - "8000:8000"
+    secrets:
+      - secret_key
+    volumes:
+      - shared-data:/app/app/static/temporary_files
+      - "./saved_models/saved_mramodels/mra_model:/app/mra_model"
+      #- slices-shared-data:/app/app/static/temp
+    gpus: all
+    depends_on:
+      - redis
+      - tf_serving
+    deploy:
+      resources:
+        limits:
+          memory: 3G
+    environment:
+      - TF_SERVING_URL=http://tf_serving:8501
+      - TF_SERVING_HOST=tf_serving
+      - TF_SERVING_PORT=8500
+      - REDIS_URL=redis://redis:6379/1
+      - GRPC_DNS_RESOLVER=native
+      - USE_GPU=False
+      - USE_SSL=False
+      - ENVIRONMENT=production
+      - POSTGRES_REGION=${POSTGRES_REGION}
+      - POSTGRES_SECRET_MANAGER_NAME=${POSTGRES_SECRET_MANAGER_NAME}
+      - POSTGRES_HOST=${POSTGRES_HOST}
+      - POSTGRES_DB=${POSTGRES_DB}
+      - USE_S3=True
+      - S3_BUCKET_NAME=${S3_BUCKET_NAME}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - AWS_DEFAULT_REGION=ap-northeast-2
+    networks:
+      - backend_net
+  
+  redis:
+    image: redis:latest
+    ports:
+      - "6379:6379"
+    deploy:
+      resources:
+        limits:
+          memory: 20M
+
+    networks:
+      - backend_net
+  
+  worker:
+    image:  ${BACKEND_REGISTRY}
+    command: celery -A app.celery_config.celery_app worker --loglevel=info --concurrency=6
+    secrets:
+      - secret_key
+    volumes:
+      - shared-data:/app/app/static/temporary_files
+      - "./saved_models/saved_mramodels/mra_model:/app/mra_model"
+      #- slices-shared-data:/app/app/static/temp
+    depends_on:
+      - redis
+      - tf_serving
+    environment:
+      - CELERY_WORKER_REDIRECT_STDOUTS=False
+      - CUDA_VISIBLE_DEVICES=0
+      - TF_FORCE_GPU_ALLOW_GROWTH=True
+      - TF_ENABLE_ONEDNN_OPTS=0
+      - TF_SERVING_URL=http://tf_serving:8501
+      - TF_SERVING_HOST=tf_serving
+      - TF_SERVING_PORT=8500
+      - GRPC_DNS_RESOLVER=native
+      - USE_GPU=True
+      - USE_SSL=False
+      - ENVIRONMENT=production
+      - POSTGRES_REGION=${POSTGRES_REGION}
+      - POSTGRES_SECRET_MANAGER_NAME=${POSTGRES_SECRET_MANAGER_NAME}
+      - POSTGRES_HOST=${POSTGRES_HOST}
+      - POSTGRES_DB=${POSTGRES_DB}
+      - USE_S3=True
+      - S3_BUCKET_NAME=${S3_BUCKET_NAME}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - AWS_DEFAULT_REGION=ap-northeast-2
+    deploy:
+      resources:
+        limits:
+          memory: 13G
+        reservations:
+          cpus: '2.0' 
+    gpus: all
+    networks:
+      - backend_net
+
+  
+  
+  tf_serving:
+    container_name: tf_serving_gpu
+    image: tensorflow/serving:latest-gpu
+    #runtime: nvidia
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+    
+    environment: 
+      - TF_CPP_VMODULE=http_server=2,model=2
+      - NVIDIA_VISIBLE_DEVICES=all
+      - TF_FORCE_GPU_ALLOW_GROWTH=true
+      - CUDA_VISIBLE_DEVICES=0
+    ports:
+      - "8501:8501"         # REST API
+      - "8500:8500"  # gRPC
+    
+    volumes:
+      - "./saved_models_serving:/app/saved_models"
+      - "/home/ec2-user/paralell-depolyment/models.config:/app/models/models.config"
+      - shared-data:/app/app/static/temporary_files
+    command: >
+      --port=8500
+      --rest_api_port=8501
+      --model_config_file=/app/models/models.config
+    networks:
+      - backend_net
+  
+  frontend:
+    image:  ${FRONTEND_REGISTRY}
+    ports: 
+      - "80:3000"
+    depends_on:
+      - backend
+    mem_limit: 1g
+    networks:
+      - backend_net
+
+
+secrets:
+  secret_key:
+    file: ./secrets/SECRET_KEY.txt
+
+volumes:
+  shared-data:
+  #slices-shared-data:
+
+networks:
+  backend_net:
+    driver: bridge
+

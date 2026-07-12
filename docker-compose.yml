@@ -1,0 +1,222 @@
+# =============================================================================
+# AI-vBrain - local development stack (CPU only, no GPU, no models required).
+#
+#   docker compose up --build          # full app in MOCK inference mode
+#   docker compose --profile grpc up   # also start TensorFlow-Serving for REAL
+#                                       # inference (needs models in ./saved_models_serving
+#                                       # and INFERENCE_MODE=grpc in your .env)
+#
+# Before first run, create the dev secret files (see secrets/README.md):
+#   cp secrets/SECRET_KEY.txt.example   secrets/SECRET_KEY.txt
+#   cp secrets/POSTGRES_PWD.txt.example secrets/POSTGRES_PWD.txt
+# and copy .env.example -> .env
+# =============================================================================
+
+name: ai-vbrain
+
+services:
+  backend:
+    build:
+      context: ./apps/backend
+      dockerfile: DockerFile.Dev
+    runtime: runc # ensure NVIDIA runtime is not used
+    ports:
+      - "8000:8000"
+    secrets:
+      - secret_key
+      - postgres_password
+    volumes:
+      - shared-data:/app/app/static/temporary_files
+      - "./apps/backend/app:/app/app"            # hot reload for backend code
+      - "./apps/backend/requirements.txt:/app/requirements.txt"
+    depends_on:
+      - redis
+      - db
+    deploy:
+      resources:
+        limits:
+          memory: 3G
+          cpus: '2.0'
+    environment:
+      # ---- inference / storage mode (defaults make this run with no GPU/models) ----
+      - INFERENCE_MODE=${INFERENCE_MODE:-mock}
+      - FAST_PROCESSING=${FAST_PROCESSING:-true}
+      - USE_S3=${USE_S3:-False}
+      - USE_GPU=False
+      - USE_SSL=False
+      # ---- tf-serving connection (only used when INFERENCE_MODE=grpc) ----
+      - TF_SERVING_HOST=tf_serving
+      - TF_SERVING_PORT=8500
+      - GRPC_DNS_RESOLVER=native
+      # ---- app / auth ----
+      - REDIS_URL=redis://redis:6379/1
+      - ENVIRONMENT=development
+      - POSTGRES_USER=ai_vbrain_fastapi
+      - POSTGRES_DB=ai_vbrain_fastapi_db
+      - POSTGRES_HOST=db
+      - POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password
+      # ---- S3 (only used when USE_S3=True) ----
+      - S3_BUCKET_NAME=${S3_BUCKET_NAME:-}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-}
+      - AWS_DEFAULT_REGION=${AWS_DEFAULT_REGION:-ap-northeast-2}
+    networks:
+      - backend_net
+
+  worker:
+    build:
+      context: ./apps/backend
+      dockerfile: DockerFile.Dev
+    runtime: runc
+    command: celery -A app.celery_config.celery_app worker --loglevel=info --concurrency=3
+    secrets:
+      - secret_key
+      - postgres_password
+    volumes:
+      - shared-data:/app/app/static/temporary_files   # MUST be shared with backend
+      - "./apps/backend/app:/app/app"                 # hot reload for worker code
+    depends_on:
+      - redis
+    environment:
+      - INFERENCE_MODE=${INFERENCE_MODE:-mock}
+      - FAST_PROCESSING=${FAST_PROCESSING:-true}
+      - USE_S3=${USE_S3:-False}
+      - USE_GPU=False
+      - USE_SSL=False
+      - CELERY_WORKER_REDIRECT_STDOUTS=False
+      - TF_ENABLE_ONEDNN_OPTS=0
+      - TF_SERVING_HOST=tf_serving
+      - TF_SERVING_PORT=8500
+      - GRPC_DNS_RESOLVER=native
+      - REDIS_URL=redis://redis:6379/1
+      - ENVIRONMENT=development
+      - POSTGRES_USER=ai_vbrain_fastapi
+      - POSTGRES_DB=ai_vbrain_fastapi_db
+      - POSTGRES_HOST=db
+      - POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password
+      - S3_BUCKET_NAME=${S3_BUCKET_NAME:-}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-}
+      - AWS_DEFAULT_REGION=${AWS_DEFAULT_REGION:-ap-northeast-2}
+    deploy:
+      resources:
+        limits:
+          memory: 13G
+          cpus: '7.0'
+    networks:
+      - backend_net
+
+  redis:
+    image: redis:latest
+    runtime: runc
+    ports:
+      - "6379:6379"
+    deploy:
+      resources:
+        limits:
+          memory: 50M
+          cpus: '1.0'
+    networks:
+      - backend_net
+
+  db:
+    image: postgres:15
+    runtime: runc
+    restart: always
+    environment:
+      - POSTGRES_USER=ai_vbrain_fastapi
+      - POSTGRES_DB=ai_vbrain_fastapi_db
+      - POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - backend_net
+
+  # Optional Celery task monitor at http://localhost:5555
+  flower:
+    image: mher/flower
+    runtime: runc
+    ports:
+      - "5555:5555"
+    command: celery --broker=redis://redis:6379/0 flower --port=5555
+    depends_on:
+      - redis
+    deploy:
+      resources:
+        limits:
+          memory: 100M
+    networks:
+      - backend_net
+
+  frontend:
+    build:
+      context: ./apps/frontend
+      dockerfile: Dockerfile.dev
+    runtime: runc
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    volumes:
+      - "./apps/frontend:/app"   # hot reload for frontend code
+      - "/app/node_modules"      # keep container's node_modules
+      - "/app/.next"             # keep container's build cache
+    environment:
+      - NODE_ENV=development
+      - WATCHPACK_POLLING=true
+      # Trailing slash REQUIRED: the frontend concatenates DOMAIN + "api/..."
+      - NEXT_PUBLIC_DOMAIN=${NEXT_PUBLIC_DOMAIN:-http://localhost:8000/}
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '2.0'
+    networks:
+      - backend_net
+
+  # Only started with:  docker compose --profile grpc up
+  # Requires the 9 SavedModels in ./saved_models_serving (see that folder's README).
+  tf_serving:
+    profiles: ["grpc"]
+    image: tensorflow/serving:latest
+    runtime: runc
+    environment:
+      - TF_CPP_VMODULE=http_server=2,model=2
+      - TF_NUM_INTRAOP_THREADS=2
+      - TF_NUM_INTEROP_THREADS=2
+    ports:
+      - "8501:8501"   # REST
+      - "8500:8500"   # gRPC
+    volumes:
+      - "./saved_models_serving:/app/saved_models"
+      - "./apps/backend/models.config:/app/models.config"
+      - shared-data:/app/app/static/temporary_files
+    command: >
+      --port=8500
+      --rest_api_port=8501
+      --model_config_file=/app/models.config
+    deploy:
+      resources:
+        limits:
+          memory: 12G
+          cpus: '3.0'
+    networks:
+      - backend_net
+
+secrets:
+  secret_key:
+    file: ./secrets/SECRET_KEY.txt
+  postgres_password:
+    file: ./secrets/POSTGRES_PWD.txt
+
+volumes:
+  shared-data:
+  postgres_data:
+
+networks:
+  backend_net:
+    driver: bridge
