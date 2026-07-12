@@ -41,6 +41,10 @@ and what to do next. Pair with [CLAUDE.md](CLAUDE.md) (architecture) and
 - **Handoff docs**: this file, CLAUDE.md, docs/, and a `scripts/smoke.sh`.
 - Frontend `tsc --noEmit` passes clean; `/login`, `/scanner`, `/viewer-demo`
   all compile (200) in `next dev`.
+- **Frontend production build (`npm run build`) succeeds**: all routes prerender,
+  including `/scanner` (the full app with the Cornerstone viewer) - confirming no
+  SSR/window issues with the viewer integration. Only pre-existing ESLint warnings
+  (useEffect deps, `<img>` suggestions), no errors.
 
 ## Known broken / not yet done
 
