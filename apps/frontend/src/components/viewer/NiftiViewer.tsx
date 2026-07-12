@@ -3,6 +3,11 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { ensureCornerstone } from "@/lib/cornerstone/csInit";
 import {
+  getSharedRenderingEngine,
+  disableViewport,
+  SHARED_ENGINE_ID,
+} from "@/lib/cornerstone/sharedEngine";
+import {
   fetchNiftiVolumeSource,
   fetchNiftiVolumeSourceFromUrl,
   type NiftiVolumeSource,
@@ -129,15 +134,9 @@ export default function NiftiViewer({
       }
       toolGroupRef.current = null;
 
-      const engine = engineRef.current;
       const src = sourceRef.current;
-      if (engine) {
-        try {
-          engine.destroy();
-        } catch {
-          /* ignore */
-        }
-      }
+      // Remove our viewports from the shared engine (do NOT destroy the engine).
+      (idsRef.current?.viewportIds ?? []).forEach((vid) => disableViewport(vid));
       engineRef.current = null;
 
       // Purge this volume from the cache so GPU/CPU memory is released.
@@ -200,8 +199,8 @@ export default function NiftiViewer({
         }
         sourceRef.current = source;
 
-        // Build the rendering engine + viewports.
-        const engine = new core.RenderingEngine(engineId);
+        // Use the shared rendering engine (one WebGL context for the whole app).
+        const engine = await getSharedRenderingEngine();
         engineRef.current = engine;
 
         const orient = core.Enums.OrientationAxis;
@@ -230,13 +229,14 @@ export default function NiftiViewer({
             };
           });
 
-        engine.setViewports(viewportInput);
+        // Add each viewport to the shared engine.
+        viewportInput.forEach((v) => engine.enableElement(v));
 
         // Tool group.
         const tg = createStandardToolGroup(cs, toolGroupId);
         toolGroupRef.current = tg;
         for (const vpId of viewportInput.map((v) => v.viewportId)) {
-          tg.toolGroup.addViewport(vpId, engineId);
+          tg.toolGroup.addViewport(vpId, SHARED_ENGINE_ID);
         }
 
         // Create + load the volume, then attach to the viewports.

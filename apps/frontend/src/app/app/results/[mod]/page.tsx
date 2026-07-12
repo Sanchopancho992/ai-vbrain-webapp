@@ -7,6 +7,9 @@ import { Card } from "@/components/UI/Card";
 const MprViewer = dynamic(() => import("@/components/viewer/MprViewer"), {
   ssr: false,
 });
+const VolumeViewer3D = dynamic(() => import("@/components/viewer/VolumeViewer3D"), {
+  ssr: false,
+});
 
 const SAMPLE = "/samples/brain_t1.nii.gz";
 
@@ -42,7 +45,11 @@ export default function ModalityPage({
       </div>
 
       <Card padded={false} className="p-4">
-        <MprViewer fileType={fileType} demoFallbackUrl={SAMPLE} />
+        {mod === "vasculature" ? (
+          <VolumeViewer3D fileType={fileType} demoFallbackUrl={SAMPLE} defaultPreset="MR-Angio" />
+        ) : (
+          <MprViewer fileType={fileType} demoFallbackUrl={SAMPLE} />
+        )}
       </Card>
 
       <p className="mt-4 max-w-3xl text-sm leading-relaxed text-muted">

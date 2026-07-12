@@ -4,6 +4,11 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import Icon from "../UI/Icon";
 import { ensureCornerstone } from "@/lib/cornerstone/csInit";
 import {
+  getSharedRenderingEngine,
+  disableViewport,
+  SHARED_ENGINE_ID,
+} from "@/lib/cornerstone/sharedEngine";
+import {
   fetchNiftiVolumeSource,
   fetchNiftiVolumeSourceFromUrl,
   type NiftiVolumeSource,
@@ -102,9 +107,9 @@ export default function MprViewer({
           cs?.tools.ToolGroupManager.destroyToolGroup(idsRef.current.toolGroupId);
       } catch {}
       toolGroupRef.current = null;
-      try {
-        engineRef.current?.destroy();
-      } catch {}
+      // Remove our viewports from the shared engine (do NOT destroy the engine).
+      const ids = idsRef.current;
+      [ids.axial, ids.sag, ids.cor].forEach((vid) => disableViewport(vid));
       engineRef.current = null;
       const src = sourceRef.current;
       if (src && cs) {
@@ -142,7 +147,7 @@ export default function MprViewer({
         }
         sourceRef.current = source;
 
-        const engine = new core.RenderingEngine(ids.engineId);
+        const engine = await getSharedRenderingEngine();
         engineRef.current = engine;
         const O = core.Enums.OrientationAxis;
         const T = core.Enums.ViewportType;
@@ -151,8 +156,11 @@ export default function MprViewer({
           { viewportId: ids.sag, element: sagRef.current!, type: T.ORTHOGRAPHIC, defaultOptions: { orientation: O.SAGITTAL } },
           { viewportId: ids.cor, element: corRef.current!, type: T.ORTHOGRAPHIC, defaultOptions: { orientation: O.CORONAL } },
         ];
-        vps.forEach((v) => (v.element.style.touchAction = "none"));
-        engine.setViewports(vps);
+        // Add each viewport to the shared engine (one WebGL context for all).
+        vps.forEach((v) => {
+          v.element.style.touchAction = "none";
+          engine.enableElement(v);
+        });
 
         const volume = await core.volumeLoader.createAndCacheVolume(source.volumeId, {
           imageIds: source.imageIds,
@@ -192,7 +200,7 @@ export default function MprViewer({
           tools.ProbeTool,
         ].forEach((Tl: any) => tg.addTool(Tl.toolName));
 
-        vps.forEach((v) => tg.addViewport(v.viewportId, ids.engineId));
+        vps.forEach((v) => tg.addViewport(v.viewportId, SHARED_ENGINE_ID));
 
         const MB = tools.Enums.MouseBindings;
         tg.setToolActive(tools.CrosshairsTool.toolName, { bindings: [{ mouseButton: MB.Primary }] });
@@ -286,15 +294,36 @@ export default function MprViewer({
     if (el?.requestFullscreen) el.requestFullscreen().catch(() => {});
   };
 
-  // Toolbar buttons: custom icon -> action.
-  const TOOLS: { icon: string; label: string; onClick: () => void; toggle?: boolean }[] = [
-    { icon: "add", label: "Probe", onClick: () => setPrimary(csRef.current?.tools.ProbeTool.toolName, "Probe") },
-    { icon: "ruler", label: "Ruler", onClick: () => setPrimary(csRef.current?.tools.LengthTool.toolName, "Ruler") },
-    { icon: "draw", label: "W/L", onClick: () => setPrimary(csRef.current?.tools.WindowLevelTool.toolName, "W/L") },
-    { icon: "colors", label: "Colors", onClick: cycleColormap },
-    { icon: "show", label: "Show", onClick: toggleRefLines, toggle: showRefLines },
-    { icon: "expand", label: "Reset", onClick: resetCameras },
-    { icon: "fullscreen", label: "Full screen", onClick: goFullscreen },
+  const saveScreenshot = () => {
+    const engine = engineRef.current;
+    const ids = idsRef.current;
+    try {
+      const canvas = engine?.getViewport(ids.axial)?.getCanvas?.();
+      if (!canvas) return;
+      const a = document.createElement("a");
+      a.href = canvas.toDataURL("image/png");
+      a.download = `${fileType}-axial.png`;
+      a.click();
+    } catch {}
+  };
+
+  // Toolbar buttons: custom icon -> real Cornerstone action.
+  // `stateful` = the icon ships _click/_unclick variants (expand/zoom don't).
+  const TOOLS: {
+    icon: string;
+    label: string;
+    onClick: () => void;
+    stateful: boolean;
+    toggle?: boolean;
+  }[] = [
+    { icon: "add", label: "Probe", stateful: true, onClick: () => setPrimary(csRef.current?.tools.ProbeTool.toolName, "Probe") },
+    { icon: "ruler", label: "Ruler", stateful: true, onClick: () => setPrimary(csRef.current?.tools.LengthTool.toolName, "Ruler") },
+    { icon: "draw", label: "W/L", stateful: true, onClick: () => setPrimary(csRef.current?.tools.WindowLevelTool.toolName, "W/L") },
+    { icon: "colors", label: "Colors", stateful: true, onClick: cycleColormap },
+    { icon: "show", label: "Crosshairs", stateful: true, onClick: toggleRefLines, toggle: showRefLines },
+    { icon: "expand", label: "Reset", stateful: false, onClick: resetCameras },
+    { icon: "fullscreen", label: "Full screen", stateful: true, onClick: goFullscreen },
+    { icon: "save", label: "Save", stateful: true, onClick: saveScreenshot },
   ];
 
   const paneBg = "relative bg-black rounded-lg overflow-hidden";
@@ -315,7 +344,7 @@ export default function MprViewer({
                 active ? "bg-panel-card text-brand-lime" : "text-muted hover:bg-panel-card/60 hover:text-white"
               } disabled:opacity-40`}
             >
-              <Icon name={t.icon} stateful active={active} size={20} />
+              <Icon name={t.icon} stateful={t.stateful} active={active} size={20} />
               <span>{t.label}</span>
             </button>
           );
