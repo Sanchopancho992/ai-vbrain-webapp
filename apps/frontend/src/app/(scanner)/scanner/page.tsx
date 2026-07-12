@@ -1,4 +1,6 @@
-import UserHome from "@/components/User/UserHome";
-export default function HomePage() {
-  return <UserHome />;
+import { redirect } from "next/navigation";
+
+// Old entry point - the app now lives under /app/*.
+export default function ScannerPage() {
+  redirect("/app/upload");
 }

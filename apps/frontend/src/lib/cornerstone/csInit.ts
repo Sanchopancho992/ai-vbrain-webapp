@@ -57,6 +57,8 @@ export async function ensureCornerstone(): Promise<CornerstoneModules> {
       tools.RectangleROITool,
       tools.EllipticalROITool,
       tools.AngleTool,
+      tools.CrosshairsTool,
+      tools.ProbeTool,
     ];
     for (const Tool of toolList) {
       try {

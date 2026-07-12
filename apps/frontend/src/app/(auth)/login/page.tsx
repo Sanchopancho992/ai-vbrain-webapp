@@ -1,5 +1,5 @@
-import AuthContainer from "@/components/Auth/AuthContainer"
+import LoginView from "@/components/Auth/LoginView";
 
 export default function LoginPage() {
-  return <AuthContainer />;
+  return <LoginView />;
 }

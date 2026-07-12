@@ -36,6 +36,12 @@ export interface NiftiViewerProps {
    * endpoint (used by the demo page and any "view an arbitrary file" feature).
    */
   sourceUrl?: string;
+  /**
+   * Optional: if the backend fetch for `fileType` fails (e.g. no backend running,
+   * or the prediction doesn't exist yet), load this URL instead of showing empty.
+   * Used to demo the UI with the bundled real brain when the backend is offline.
+   */
+  demoFallbackUrl?: string;
   /** Change this (e.g. bump after a prediction) to force a refetch/reload. */
   reloadToken?: string | number;
   /** "triplanar" = 3 MPR planes; "axial" = single axial plane (grid tiles). */
@@ -64,6 +70,7 @@ const TOOLBAR_TOOLS: Array<{ key: string; label: string }> = [
 export default function NiftiViewer({
   fileType,
   sourceUrl,
+  demoFallbackUrl,
   reloadToken,
   layout = "triplanar",
   height = "360px",
@@ -168,11 +175,24 @@ export default function NiftiViewer({
             : await fetchNiftiVolumeSource(fileType, { signal: abort.signal });
         } catch (err: any) {
           if (cancelled || abort.signal.aborted) return;
-          if (/HTTP 404/.test(String(err?.message))) {
+          // Fall back to a bundled demo volume so the UI is viewable when the
+          // backend is offline or the prediction doesn't exist yet.
+          if (demoFallbackUrl && !sourceUrl) {
+            try {
+              source = await fetchNiftiVolumeSourceFromUrl(demoFallbackUrl, {
+                signal: abort.signal,
+              });
+            } catch {
+              if (cancelled || abort.signal.aborted) return;
+              report("empty");
+              return;
+            }
+          } else if (/HTTP 404/.test(String(err?.message))) {
             report("empty");
             return;
+          } else {
+            throw err;
           }
-          throw err;
         }
         if (cancelled) {
           source.revoke();
@@ -253,7 +273,7 @@ export default function NiftiViewer({
       teardown();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fileType, sourceUrl, reloadToken, layout]);
+  }, [fileType, sourceUrl, demoFallbackUrl, reloadToken, layout]);
 
   const onPickTool = (toolKey: string) => {
     const tg = toolGroupRef.current;

@@ -1,50 +1,55 @@
 "use client";
-import { ConfigProvider } from "antd";
+import { ConfigProvider, theme as antdTheme } from "antd";
 import React from "react";
 
+// Global AntD theme for the AI-vBrain design system: near-black surfaces,
+// slate panels, lime accent. Hoisted once at the root layout.
 export default function AntdThemeProvider({ children }: { children: React.ReactNode }) {
   return (
     <ConfigProvider
       theme={{
+        algorithm: antdTheme.darkAlgorithm,
         components: {
-          Button: {
-            primaryShadow: "0 2px 0 rgba(5,145,255,0.1)",
-            dangerShadow: "0 2px 0 rgba(5,145,255,0.1)",
-            fontWeight: "700"
+          Button: { fontWeight: "600" },
+          Spin: { colorPrimary: "#dcff9d" },
+          Switch: { colorPrimary: "#dcff9d" },
+          Upload: { colorBorder: "#39414f" },
+          Tooltip: { colorTextLightSolid: "#0b0d11" },
+          Table: {
+            headerBg: "#232a38",
+            headerColor: "#c7cbe0",
+            rowHoverBg: "#2a3140",
+            colorBgContainer: "#1a1f29",
+            borderColor: "#39414f",
           },
-          Spin: {
-            colorPrimary: "#dcff9d",
-
+          Menu: {
+            darkItemBg: "transparent",
+            darkSubMenuItemBg: "transparent",
+            darkItemSelectedBg: "#2a3140",
+            darkItemSelectedColor: "#dcff9d",
+            darkItemColor: "#c7cbe0",
           },
-          Switch:{
-            colorPrimary: "#dcff9d",
-          },
-          Card: {
-            lineWidth: 5,
-          },
-          Upload:{
-            colorBorder: "#dcff9d",
-            actionsColor: "#dcff9d",
-          },
-          Tooltip:{
-            colorTextLightSolid: "#000000",
-          }
+          Input: { colorBgContainer: "#171b24", colorBorder: "#39414f" },
+          Select: { colorBgContainer: "#171b24", colorBorder: "#39414f" },
+          DatePicker: { colorBgContainer: "#171b24", colorBorder: "#39414f" },
+          Modal: { contentBg: "#1a1f29", headerBg: "#1a1f29" },
         },
         token: {
-          colorPrimary: "#3c436b",
+          colorPrimary: "#dcff9d",
           colorInfo: "#dcff9d",
-          colorBgBase: "#000000",
-          colorTextBase: "#ffffff",
           colorSuccess: "#dcff9d",
           colorWarning: "#fab514",
-          colorBorderSecondary: "#242840",
-          colorBgContainer: "#000000",
-          colorBgElevated: "#242840",
-          borderRadiusLG: 20,
-          colorBorder: "#3c436b",
+          colorError: "#ff6b6b",
+          colorBgBase: "#0b0d11",
+          colorTextBase: "#e8eaf0",
+          colorBgContainer: "#1a1f29",
+          colorBgElevated: "#232a38",
+          colorBorder: "#39414f",
+          colorBorderSecondary: "#2a3140",
           colorBgSpotlight: "#dcff9d",
-          
-          
+          borderRadius: 10,
+          borderRadiusLG: 16,
+          fontFamily: "var(--font-sans), Inter, system-ui, sans-serif",
         },
       }}
     >

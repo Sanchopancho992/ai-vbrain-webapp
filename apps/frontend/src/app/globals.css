@@ -3,25 +3,51 @@
 @tailwind utilities;
 
 :root {
-  --foreground-rgb: 0, 0, 0;
-  --background-start-rgb: 214, 219, 220;
-  --background-end-rgb: 255, 255, 255;
   --primary: theme('colors.primary');
   --secondary: theme('colors.secondary');
   --accent: theme('colors.accent');
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --foreground-rgb: 255, 255, 255;
-    --background-start-rgb: 0, 0, 0;
-    --background-end-rgb: 0, 0, 0;
-  }
+html,
+body {
+  background: #0b0d11;
+  color: #e8eaf0;
 }
 
+body {
+  min-height: 100vh;
+}
+
+/* Thin dark scrollbars to match the app chrome */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #39414f transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-thumb {
+  background: #39414f;
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: #4a5468;
+  background-clip: content-box;
+}
 
 @layer utilities {
   .text-balance {
     text-wrap: balance;
+  }
+  /* Subtle radial glow behind hero/section accents */
+  .bg-lime-glow {
+    background: radial-gradient(
+      60% 60% at 50% 0%,
+      rgba(220, 255, 157, 0.08) 0%,
+      rgba(220, 255, 157, 0) 100%
+    );
   }
 }

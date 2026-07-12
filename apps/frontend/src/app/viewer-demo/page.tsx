@@ -15,13 +15,8 @@ const NiftiViewer = dynamic(() => import("@/components/viewer/NiftiViewer"), {
 // -----------------------------------------------------------------------------
 
 const SAMPLES: Array<{ label: string; url: string }> = [
-  // Same-origin synthetic sample (gzip) - always works offline, no CORS.
-  { label: "Synthetic brain (local .nii.gz)", url: "/samples/demo_brain.nii.gz" },
-  // External samples (need network + CORS-enabled host).
-  {
-    label: "MR Head (external)",
-    url: "https://ohif-assets.s3.us-east-2.amazonaws.com/nifti/MRHead.nii",
-  },
+  // Real T1 head scan, bundled same-origin (no network, no CORS, always works).
+  { label: "Brain T1 (real)", url: "/samples/brain_t1.nii.gz" },
 ];
 
 export default function ViewerDemoPage() {
