@@ -47,11 +47,12 @@ export const api = {
     if (!res.ok) throw new Error(`login failed: HTTP ${res.status}`);
     return res.json().catch(() => ({}));
   },
-  async register(username: string, password: string) {
+  async register(email: string, password: string) {
+    // Backend /api/register expects a JSON body { email, password }.
     const res = await req("api/register", {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: form({ username, password }),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
     });
     if (!res.ok) throw new Error(`register failed: HTTP ${res.status}`);
     return res.json().catch(() => ({}));

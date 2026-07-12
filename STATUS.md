@@ -1,7 +1,29 @@
 # Project Status
 
-Last updated: 2026-07-12. This is the honest ledger of what works, what doesn't,
-and what to do next. Pair with [CLAUDE.md](CLAUDE.md) (architecture) and
+Last updated: 2026-07-12 (redesign + v5 + full E2E pass). This is the honest
+ledger of what works, what doesn't, and what to do next.
+
+## Redesign pass (latest)
+
+- **UI fully redesigned** to the AI_vBrain mockups: dark slate + lime theme,
+  custom icon set, sidebar AppShell, route-based pages under `/app/*` (Upload,
+  Results grid, MPR detail, Report, Workspace, Settings, Help) + redesigned login.
+- **Cornerstone upgraded to v5.4.17**; new `MprViewer` with synchronized
+  CrosshairsTool (big axial + sagittal/coronal), voxel x/y/z + intensity readout,
+  colormap switching, and a custom-icon toolbar.
+- **Real brain data**: `public/samples/brain_t1.nii.gz` (real T1); synthetic
+  circle and 403 URL removed. Offline "demo mode" lets the whole app be browsed
+  without a backend (viewers use the bundled brain).
+- **FULL E2E VERIFIED in Docker** (2026-07-12): `scripts/smoke.sh` passes
+  (register -> login -> upload real brain -> process -> predict T2 -> fetch a
+  14.9MB predicted volume), and the same flow works from the browser (CORS + auth
+  200; authed app mode confirmed). Central `lib/api.ts` client added.
+- Note: `/api/register` takes JSON `{email,password}`; `/api/login` takes form.
+
+---
+
+## (Earlier merge pass ledger below)
+ Pair with [CLAUDE.md](CLAUDE.md) (architecture) and
 [docs/](docs/).
 
 ## Done in the merge/polish pass

@@ -12,7 +12,7 @@
 set -euo pipefail
 
 BASE="${BASE:-http://localhost:8000}"
-NIFTI="${NIFTI:-apps/frontend/public/samples/demo_brain.nii.gz}"
+NIFTI="${NIFTI:-apps/frontend/public/samples/brain_t1.nii.gz}"
 EMAIL="${EMAIL:-smoke_$(date +%s)@example.com}"
 PASSWORD="${PASSWORD:-smoketest123}"
 JAR="$(mktemp)"
@@ -26,8 +26,8 @@ fail() { printf 'SMOKE FAIL: %s\n' "$1" >&2; exit 1; }
 
 say "Register $EMAIL"
 curl -sf -c "$JAR" -b "$JAR" -X POST "$BASE/api/register" \
-  -H "Content-Type: application/x-www-form-urlencoded" \
-  --data-urlencode "username=$EMAIL" --data-urlencode "password=$PASSWORD" \
+  -H "Content-Type: application/json" \
+  --data "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" \
   >/dev/null || echo "(register returned non-2xx; user may already exist, continuing)"
 
 say "Login"
@@ -42,7 +42,7 @@ curl -sf -c "$JAR" -b "$JAR" "$BASE/api/auth/me" >/dev/null || fail "auth/me fai
 say "Upload T1 ($NIFTI)"
 curl -sf -c "$JAR" -b "$JAR" -X POST \
   "$BASE/api/scanner/displayrooms/upload-nifti?patient_name=Smoke&scan_date=2026-01-01" \
-  -F "file=@$NIFTI" >/dev/null || fail "upload failed"
+  -F "nifti=@$NIFTI" >/dev/null || fail "upload failed"
 
 poll_task() {
   local task_id="$1" i=0 status=""
@@ -57,14 +57,14 @@ poll_task() {
 
 say "Process (ANTs preprocess)"
 PROC="$(curl -sf -c "$JAR" -b "$JAR" "$BASE/api/scanner/displayrooms/process-nifti")"
-TASK_ID="$(echo "$PROC" | grep -oE '"task_id"\s*:\s*"[^"]+"' | head -1 | grep -oE '[^"]+$')"
+TASK_ID="$(printf '%s' "$PROC" | sed -n 's/.*"task_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
 [ -n "${TASK_ID:-}" ] || fail "no task_id from process-nifti: $PROC"
 poll_task "$TASK_ID"
 echo "process completed."
 
 say "Predict T2"
 PRED="$(curl -sf -c "$JAR" -b "$JAR" -X POST "$BASE/api/predict/t2")"
-PTASK="$(echo "$PRED" | grep -oE '"task_id"\s*:\s*"[^"]+"' | head -1 | grep -oE '[^"]+$')"
+PTASK="$(printf '%s' "$PRED" | sed -n 's/.*"task_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
 [ -n "${PTASK:-}" ] || fail "no task_id from predict/t2: $PRED"
 poll_task "$PTASK"
 echo "predict completed."
