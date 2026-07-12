@@ -38,10 +38,16 @@ ledger of what works, what doesn't, and what to do next.
 - Two dev-console warnings: a React HMR "setState during render" notice on the
   modality page and a token-refresh "Failed to fetch" when the backend is momentarily
   unreachable. Neither affects rendering.
-- Segmentation/brush tool still not ported. Rotation/Orientation toolbar buttons
-  from the mockup not added (no dedicated icons in the set). The legacy
-  `UserDisplay` god-component and other pre-redesign files still sit in the tree
-  unused - safe to prune later.
+- Toolbar parity DONE: full 13-button toolbar (Move, Draw, Eraser, W/L, Colors,
+  Rotation, Orientation, Ruler, Add, Show, Full screen, Comment, Save). Draw/Eraser
+  paint/erase a labelmap segmentation (BrushTool); Rotation spins the panes 90 deg;
+  Orientation cycles Composite/MIP/MinIP/Average slab blend; Comment = arrow annotate.
+- Legacy code PRUNED: the old `UserDisplay` god-component and its whole ecosystem
+  (ShowAll/CompareUpload/MRAPage/User2D/UserNiftiInput/Admin/DatabaseAdmin/Analytics),
+  the old `(scanner)` route group, old Auth UI (AuthContainer/LoginForm/RegisterForm),
+  old `UI/toolBar.tsx`, `Navbar/MainNavbar`, and `NiftiViewerCompat` are deleted.
+  `tsc` + production build pass (14 clean routes). `/scanner*` no longer exists -
+  everything routes through `/` -> `/app/upload`.
 
 ---
 
