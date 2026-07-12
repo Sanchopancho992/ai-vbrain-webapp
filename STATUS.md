@@ -20,6 +20,29 @@ ledger of what works, what doesn't, and what to do next.
   200; authed app mode confirmed). Central `lib/api.ts` client added.
 - Note: `/api/register` takes JSON `{email,password}`; `/api/login` takes form.
 
+### Viewer fixes (latest, verified in browser)
+- **Shared WebGL engine** (`lib/cornerstone/sharedEngine.ts`): all viewers now add
+  viewports to ONE rendering engine. Fixes the vtk.js `getGLInformations` null
+  crash caused by too many WebGL contexts (grid + MPR). Verified: grid (8 tiles),
+  MPR (3 panes), and 3D all render, no crash.
+- **Real 3D volume rendering** (`VolumeViewer3D.tsx`): `VOLUME_3D` viewport +
+  TrackballRotate + VR preset dropdown; wired to `/app/results/vasculature`
+  (default preset `MR-Angio`). Verified renders.
+- **Toolbar icons fixed** (per-icon `_click`/`_unclick` flag; broken Reset icon
+  fixed) + a working Save (screenshot) action.
+- **Measurements verified real**: Length/Probe use the NIfTI's mm spacing; the
+  x/y/z + intensity readout uses `transformWorldToIndex` + `voxelManager` (actual
+  voxel values) - not random.
+
+### Known non-blocking items
+- Two dev-console warnings: a React HMR "setState during render" notice on the
+  modality page and a token-refresh "Failed to fetch" when the backend is momentarily
+  unreachable. Neither affects rendering.
+- Segmentation/brush tool still not ported. Rotation/Orientation toolbar buttons
+  from the mockup not added (no dedicated icons in the set). The legacy
+  `UserDisplay` god-component and other pre-redesign files still sit in the tree
+  unused - safe to prune later.
+
 ---
 
 ## (Earlier merge pass ledger below)

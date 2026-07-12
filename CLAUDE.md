@@ -23,13 +23,48 @@ patterns were folded into the new viewer). See [docs/history.md](docs/history.md
 
 ```
 apps/frontend   Next.js 14 (App Router, TypeScript, Tailwind + Ant Design)
-                Medical image viewer = Cornerstone3D loading NIfTI natively.
+                Medical image viewer = Cornerstone3D v5 loading NIfTI natively.
 apps/backend    FastAPI + Celery (Redis broker) + TensorFlow-Serving + Postgres + S3
 docker-compose.yml   Orchestrates the whole stack for local dev (CPU only)
 saved_models_serving/   TF SavedModels for REAL inference (gitignored; not needed for mock)
 secrets/        Dev Docker secrets (gitignored; copy from *.example)
+assets/         Design source of truth: mockup JPEGs + AI_vBrain_Icons/ (the icon set)
 docs/           Deep-dive documentation
 ```
+
+### Frontend UI (redesigned to the AI_vBrain mockups)
+
+The UI is a route-based app under a shared **AppShell** (sidebar + content),
+styled with a dark-slate + lime design system. The old 1200-line `UserDisplay`
+god-component is NOT used - it and other legacy pieces remain in the tree but the
+live app is the `/app/*` routes:
+
+```
+src/app/page.tsx            -> redirects to /app/upload
+src/app/(auth)/login        -> LoginView (register/sign-in, uses lib/api.ts)
+src/app/app/layout.tsx      -> wraps pages in <AppShell> (sidebar + auth guard)
+src/app/app/upload          -> Upload page ("Load sample brain" runs the real flow)
+src/app/app/results         -> modality grid (8 NiftiViewer tiles)
+src/app/app/results/[mod]   -> MprViewer (T1..) OR VolumeViewer3D (vasculature)
+src/app/app/report          -> client-side report generation
+src/app/app/workspace       -> processing-history table (from api/admin/*)
+src/app/app/settings|help   -> styled pages
+src/app/viewer-demo         -> standalone viewer (no backend/login)
+
+src/lib/api.ts              -> central API client (all fetches, auth, polling)
+src/lib/cornerstone/        -> csInit, niftiSource (fetch+gunzip+blob), toolGroup,
+                               sharedEngine (ONE WebGL context), polysegStub
+src/components/shell/        -> AppShell, Sidebar
+src/components/viewer/       -> NiftiViewer (grid/generic), MprViewer (crosshairs
+                               MPR + readout + toolbar), VolumeViewer3D (VOLUME_3D
+                               volume rendering + TrackballRotate), NiftiViewerCompat
+src/components/UI/           -> Icon (uses public/icons/*.png), Card, LimeButton
+```
+
+**Demo mode:** `AppShell` calls `api.me()`. If the backend is *unreachable* it
+enters DEMO mode (viewers fall back to the bundled `brain_t1.nii.gz`) so the whole
+UI is browsable with no backend. If the backend is up but there's no session it
+redirects to `/login`.
 
 Request flow (the thing to understand):
 1. **Upload** a T1 NIfTI -> `POST api/scanner/displayrooms/upload-nifti`.
@@ -59,7 +94,18 @@ docker compose up --build
 ```
 
 Then open `http://localhost:3000`. Backend is on `:8000`, Flower (Celery monitor)
-on `:5555`. Register a user, upload a NIfTI (see below), and run the flow.
+on `:5555`.
+
+**Logging in:** there is no seeded account. Go to `/login`, click the **"Create
+account"** tab, enter any email + password (it registers + signs you in), then
+you land on `/app/upload`. On Upload, click **"Load sample brain"** to run the
+bundled real T1 through the full upload -> process -> predict -> view flow.
+(Backend endpoint gotcha: `POST /api/register` takes a **JSON** body
+`{email,password}`; `POST /api/login` takes **form-urlencoded** `username`/`password`.
+The `lib/api.ts` client already does this correctly.)
+
+Smoke test the whole backend flow headlessly: `bash scripts/smoke.sh` (needs the
+stack up).
 
 **Mock inference mode** (`INFERENCE_MODE=mock` in `.env`, the default) makes the
 predict tasks return synthetic-but-plausible volumes using numpy only - so the
@@ -73,9 +119,9 @@ preprocessing pipeline.
 Standalone viewer check (no backend/login needed): open
 `http://localhost:3000/viewer-demo` - it loads a bundled sample NIfTI directly.
 
-Sample NIfTI files for testing: `apps/frontend/public/samples/demo_brain.nii.gz`
-is a small synthetic volume. For realistic data, any public brain T1 `.nii/.nii.gz`
-works (e.g. OHIF/Cornerstone sample assets).
+Sample NIfTI: `apps/frontend/public/samples/brain_t1.nii.gz` is a **real** T1 head
+scan (from the MIT-licensed niivue image set). It's the demo/fallback volume used
+everywhere. Any public brain `.nii/.nii.gz` also works.
 
 ## Running with REAL inference (needs models + more setup)
 
@@ -100,9 +146,15 @@ S3 + Secrets Manager architecture carried over from the original deployment doc.
 
 - **Native NIfTI viewing.** The frontend viewer (`apps/frontend/src/components/viewer/`)
   uses `@cornerstonejs/nifti-volume-loader` to load `.nii/.nii.gz` natively. All
-  four `@cornerstonejs/*` packages MUST stay pinned to the SAME version (currently
-  `2.19.16`). Do NOT bump one without the others, and do NOT use `@latest` (that's
-  Cornerstone v5, a breaking change). See [docs/viewer.md](docs/viewer.md).
+  `@cornerstonejs/*` packages MUST stay pinned to the SAME version (currently
+  **`5.4.17`** - Cornerstone v5). Do NOT bump one without the others. See
+  [docs/viewer.md](docs/viewer.md).
+- **ONE shared WebGL rendering engine.** All viewers add/remove viewports on a
+  single `RenderingEngine` (`src/lib/cornerstone/sharedEngine.ts`) via
+  `enableElement`/`disableElement`. Do NOT do `new RenderingEngine(...)` per viewer
+  - creating many engines exhausts the browser's ~16 WebGL context limit and vtk.js
+  crashes in `getGLInformations` (`reading 'join'`). This was a real bug; keep the
+  shared engine.
 - **The viewer fetches bytes itself, then gunzips, then hands Cornerstone a
   `blob:` URL.** This is deliberate: the loader's own fetch doesn't send the JWT
   cookie (cross-origin) and detects gzip by URL extension. Don't "simplify" it to
@@ -132,8 +184,11 @@ the full checklist before any non-demo use.
 
 ## Conventions
 
-- Frontend: TypeScript, Ant Design components, Tailwind for layout. Theme colors:
-  primary `#3c436b`, accent `#dcff9d`.
+- Frontend: TypeScript + Tailwind for layout (Ant Design only where handy). Design
+  system (see `tailwind.config.ts`): app bg `ink` `#0b0d11`, sidebar `panel`
+  `#232a38`, cards `panel-card` `#2a3140`, accent `brand-lime` `#dcff9d`. Custom
+  icons in `public/icons/` (from `assets/AI_vBrain_Icons/`), some with
+  `_click`/`_unclick` states (see `components/UI/Icon.tsx`).
 - Backend: FastAPI + Celery. CPU-intensive work goes in a Celery task in
   `worker_tasks.py`.
 - Don't edit auto-generated files. Put each sentence on its own line in long
