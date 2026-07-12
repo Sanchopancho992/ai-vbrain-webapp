@@ -60,6 +60,9 @@ export async function ensureCornerstone(): Promise<CornerstoneModules> {
       tools.CrosshairsTool,
       tools.ProbeTool,
       tools.TrackballRotateTool,
+      tools.BrushTool,
+      tools.ArrowAnnotateTool,
+      tools.AnnotationEraserTool,
     ];
     for (const Tool of toolList) {
       try {

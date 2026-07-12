@@ -27,6 +27,7 @@ import {
 let mprSeq = 0;
 
 const COLORMAPS = ["Grayscale", "hsv", "Inferno (matplotlib)", "hot", "jet"];
+const BLENDS = ["Composite", "MIP", "MinIP", "Average"] as const;
 
 interface MprViewerProps {
   fileType: string;
@@ -49,11 +50,14 @@ export default function MprViewer({
   const sourceRef = useRef<NiftiVolumeSource | null>(null);
   const volumeRef = useRef<any>(null);
   const idsRef = useRef<any>(null);
+  const segRef = useRef<string | null>(null);
+  const rotationRef = useRef(0);
 
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [errMsg, setErrMsg] = useState("");
   const [activeTool, setActiveTool] = useState("Crosshairs");
   const [colormapIdx, setColormapIdx] = useState(0);
+  const [blendIdx, setBlendIdx] = useState(0);
   const [showRefLines, setShowRefLines] = useState(true);
   const [readout, setReadout] = useState<{ x: number; y: number; z: number; v: number } | null>(null);
 
@@ -102,6 +106,15 @@ export default function MprViewer({
 
     const teardown = () => {
       const cs = csRef.current;
+      if (segRef.current && cs) {
+        try {
+          cs.tools.segmentation.removeSegmentation(segRef.current);
+        } catch {}
+        try {
+          cs.core.cache.removeVolumeLoadObject(segRef.current);
+        } catch {}
+        segRef.current = null;
+      }
       try {
         toolGroupRef.current &&
           cs?.tools.ToolGroupManager.destroyToolGroup(idsRef.current.toolGroupId);
@@ -198,7 +211,22 @@ export default function MprViewer({
           tools.RectangleROITool,
           tools.EllipticalROITool,
           tools.ProbeTool,
+          tools.ArrowAnnotateTool,
         ].forEach((Tl: any) => tg.addTool(Tl.toolName));
+
+        // Two named brush instances for Draw (paint) and Eraser (erase).
+        try {
+          tg.addToolInstance("Draw", tools.BrushTool.toolName, {
+            activeStrategy: "FILL_INSIDE_CIRCLE",
+            brushSize: 6,
+          });
+          tg.addToolInstance("Eraser", tools.BrushTool.toolName, {
+            activeStrategy: "ERASE_INSIDE_CIRCLE",
+            brushSize: 6,
+          });
+        } catch {
+          /* instance already exists on hot-reload */
+        }
 
         vps.forEach((v) => tg.addViewport(v.viewportId, SHARED_ENGINE_ID));
 
@@ -207,6 +235,36 @@ export default function MprViewer({
         tg.setToolActive(tools.ZoomTool.toolName, { bindings: [{ mouseButton: MB.Secondary }] });
         tg.setToolActive(tools.PanTool.toolName, { bindings: [{ mouseButton: MB.Auxiliary }] });
         tg.setToolActive(tools.StackScrollTool.toolName, { bindings: [{ mouseButton: MB.Wheel }] });
+
+        // Segmentation labelmap so the brush has somewhere to paint.
+        try {
+          const segId = `seg-${ids.toolGroupId}`;
+          segRef.current = segId;
+          core.volumeLoader.createAndCacheDerivedLabelmapVolume(source.volumeId, {
+            volumeId: segId,
+          });
+          tools.segmentation.addSegmentations([
+            {
+              segmentationId: segId,
+              representation: {
+                type: tools.Enums.SegmentationRepresentations.Labelmap,
+                data: { volumeId: segId },
+              },
+            },
+          ]);
+          await tools.segmentation.addSegmentationRepresentations(ids.axial, [
+            { segmentationId: segId, type: tools.Enums.SegmentationRepresentations.Labelmap },
+          ]);
+          await tools.segmentation.addSegmentationRepresentations(ids.sag, [
+            { segmentationId: segId, type: tools.Enums.SegmentationRepresentations.Labelmap },
+          ]);
+          await tools.segmentation.addSegmentationRepresentations(ids.cor, [
+            { segmentationId: segId, type: tools.Enums.SegmentationRepresentations.Labelmap },
+          ]);
+        } catch (segErr) {
+          // Segmentation is best-effort; the viewer still works without it.
+          console.warn("segmentation setup skipped:", segErr);
+        }
 
         setActiveTool("Crosshairs");
         setStatus("ready");
@@ -228,19 +286,58 @@ export default function MprViewer({
   }, [fileType, demoFallbackUrl, reloadToken]);
 
   // ---- toolbar actions ----
+  // Deactivate every tool that can own the left button, then activate one.
+  // `toolName` may be a tool name OR a brush instance name ("Draw"/"Eraser").
   const setPrimary = (toolName: string, label: string) => {
     const cs = csRef.current;
     const tg = toolGroupRef.current;
-    if (!cs || !tg) return;
+    if (!cs || !tg || !toolName) return;
     const { tools } = cs;
     [
-      tools.CrosshairsTool, tools.WindowLevelTool, tools.LengthTool,
-      tools.AngleTool, tools.RectangleROITool, tools.EllipticalROITool, tools.ProbeTool,
-    ].forEach((Tl: any) => {
-      try { tg.setToolPassive(Tl.toolName); } catch {}
+      tools.CrosshairsTool.toolName, tools.WindowLevelTool.toolName, tools.LengthTool.toolName,
+      tools.AngleTool.toolName, tools.RectangleROITool.toolName, tools.EllipticalROITool.toolName,
+      tools.ProbeTool.toolName, tools.ArrowAnnotateTool.toolName, "Draw", "Eraser",
+    ].forEach((tn: string) => {
+      try { tg.setToolPassive(tn); } catch {}
     });
     tg.setToolActive(toolName, { bindings: [{ mouseButton: cs.tools.Enums.MouseBindings.Primary }] });
     setActiveTool(label);
+  };
+
+  // Rotate the in-plane view of all three panes by 90 degrees.
+  const rotate = () => {
+    const engine = engineRef.current;
+    const ids = idsRef.current;
+    if (!engine) return;
+    rotationRef.current = (rotationRef.current + 90) % 360;
+    [ids.axial, ids.sag, ids.cor].forEach((vid) => {
+      try {
+        const vp = engine.getViewport(vid);
+        vp.setRotation?.(rotationRef.current);
+        vp.render();
+      } catch {}
+    });
+  };
+
+  // Cycle the projection / slab blend mode: Composite -> MIP -> MinIP -> Average.
+  const cycleOrientation = () => {
+    const cs = csRef.current;
+    const engine = engineRef.current;
+    const ids = idsRef.current;
+    if (!cs || !engine) return;
+    const next = (blendIdx + 1) % BLENDS.length;
+    setBlendIdx(next);
+    const B = cs.core.Enums.BlendModes;
+    const mode = [B.COMPOSITE, B.MAXIMUM_INTENSITY_BLEND, B.MINIMUM_INTENSITY_BLEND, B.AVERAGE_INTENSITY_BLEND][next];
+    const slab = next === 0 ? 0.1 : 20; // thin for composite, thick slab for projections
+    [ids.axial, ids.sag, ids.cor].forEach((vid) => {
+      try {
+        const vp = engine.getViewport(vid);
+        vp.setBlendMode?.(mode);
+        vp.setSlabThickness?.(slab);
+        vp.render();
+      } catch {}
+    });
   };
 
   const cycleColormap = () => {
@@ -259,6 +356,12 @@ export default function MprViewer({
     });
   };
 
+  // "Move" / crosshairs navigation - also the way back from any annotation tool.
+  const activateCrosshairs = () => {
+    setShowRefLines(true);
+    setPrimary(csRef.current?.tools.CrosshairsTool.toolName, "Move");
+  };
+
   const toggleRefLines = () => {
     const cs = csRef.current;
     const tg = toolGroupRef.current;
@@ -266,13 +369,8 @@ export default function MprViewer({
     const on = !showRefLines;
     setShowRefLines(on);
     try {
-      if (on) {
-        tg.setToolActive(cs.tools.CrosshairsTool.toolName, {
-          bindings: [{ mouseButton: cs.tools.Enums.MouseBindings.Primary }],
-        });
-      } else {
-        tg.setToolDisabled(cs.tools.CrosshairsTool.toolName);
-      }
+      if (on) activateCrosshairs();
+      else tg.setToolDisabled(cs.tools.CrosshairsTool.toolName);
     } catch {}
   };
 
@@ -307,23 +405,45 @@ export default function MprViewer({
     } catch {}
   };
 
-  // Toolbar buttons: custom icon -> real Cornerstone action.
-  // `stateful` = the icon ships _click/_unclick variants (expand/zoom don't).
-  const TOOLS: {
-    icon: string;
+  // Inline SVG icons for actions the custom PNG set doesn't cover.
+  const svg = (d: string) => (
+    <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
+      {d.split("|").map((p, i) => <path key={i} d={p} />)}
+    </svg>
+  );
+  const ICONS = {
+    move: svg("M12 3v18|M3 12h18|M8 7l4-4 4 4|M8 17l4 4 4-4|M7 8l-4 4 4 4|M17 8l4 4-4 4"),
+    rotate: svg("M21 12a9 9 0 1 1-3-6.7|M21 3v5h-5"),
+    orient: svg("M12 3l8 4-8 4-8-4 8-4z|M4 12l8 4 8-4|M4 17l8 4 8-4"),
+    wl: svg("M12 3a9 9 0 1 0 0 18z|M12 3a9 9 0 0 1 0 18"),
+  };
+
+  // Toolbar matching the design mockup. Each button -> a real Cornerstone action.
+  // `icon` = a custom PNG name; `svg` = inline icon; `stateful` = PNG has
+  // _click/_unclick variants.
+  type Btn = {
     label: string;
     onClick: () => void;
-    stateful: boolean;
+    icon?: string;
+    stateful?: boolean;
+    svg?: React.ReactNode;
     toggle?: boolean;
-  }[] = [
-    { icon: "add", label: "Probe", stateful: true, onClick: () => setPrimary(csRef.current?.tools.ProbeTool.toolName, "Probe") },
-    { icon: "ruler", label: "Ruler", stateful: true, onClick: () => setPrimary(csRef.current?.tools.LengthTool.toolName, "Ruler") },
-    { icon: "draw", label: "W/L", stateful: true, onClick: () => setPrimary(csRef.current?.tools.WindowLevelTool.toolName, "W/L") },
-    { icon: "colors", label: "Colors", stateful: true, onClick: cycleColormap },
-    { icon: "show", label: "Crosshairs", stateful: true, onClick: toggleRefLines, toggle: showRefLines },
-    { icon: "expand", label: "Reset", stateful: false, onClick: resetCameras },
-    { icon: "fullscreen", label: "Full screen", stateful: true, onClick: goFullscreen },
-    { icon: "save", label: "Save", stateful: true, onClick: saveScreenshot },
+  };
+  const T = csRef.current?.tools;
+  const TOOLS: Btn[] = [
+    { label: "Move", svg: ICONS.move, onClick: activateCrosshairs },
+    { label: "Draw", icon: "draw", stateful: true, onClick: () => setPrimary("Draw", "Draw") },
+    { label: "Eraser", icon: "erase", stateful: true, onClick: () => setPrimary("Eraser", "Eraser") },
+    { label: "W/L", svg: ICONS.wl, onClick: () => setPrimary(T?.WindowLevelTool.toolName, "W/L") },
+    { label: "Colors", icon: "colors", stateful: true, onClick: cycleColormap },
+    { label: "Rotation", svg: ICONS.rotate, onClick: rotate },
+    { label: "Orientation", svg: ICONS.orient, onClick: cycleOrientation },
+    { label: "Ruler", icon: "ruler", stateful: true, onClick: () => setPrimary(T?.LengthTool.toolName, "Ruler") },
+    { label: "Add", icon: "add", stateful: true, onClick: () => setPrimary(T?.ProbeTool.toolName, "Add") },
+    { label: "Show", icon: "show", stateful: true, onClick: toggleRefLines, toggle: showRefLines },
+    { label: "Full screen", icon: "fullscreen", stateful: true, onClick: goFullscreen },
+    { label: "Comment", icon: "comment", stateful: true, onClick: () => setPrimary(T?.ArrowAnnotateTool.toolName, "Comment") },
+    { label: "Save", icon: "save", stateful: true, onClick: saveScreenshot },
   ];
 
   const paneBg = "relative bg-black rounded-lg overflow-hidden";
@@ -340,17 +460,22 @@ export default function MprViewer({
               onClick={t.onClick}
               disabled={status !== "ready"}
               title={t.label}
-              className={`flex flex-col items-center gap-1 rounded-lg px-3 py-1.5 text-[11px] transition-colors ${
+              className={`flex min-w-[52px] flex-col items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] transition-colors ${
                 active ? "bg-panel-card text-brand-lime" : "text-muted hover:bg-panel-card/60 hover:text-white"
               } disabled:opacity-40`}
             >
-              <Icon name={t.icon} stateful={t.stateful} active={active} size={20} />
+              {t.svg ? (
+                <span className="flex h-5 w-5 items-center justify-center">{t.svg}</span>
+              ) : (
+                <Icon name={t.icon!} stateful={t.stateful} active={active} size={20} />
+              )}
               <span>{t.label}</span>
             </button>
           );
         })}
-        <div className="ml-auto pr-2 text-xs text-muted">
-          Colormap: <span className="text-muted-strong">{COLORMAPS[colormapIdx]}</span>
+        <div className="ml-auto pr-2 text-right text-xs text-muted">
+          <div>{COLORMAPS[colormapIdx]}</div>
+          <div className="text-muted-strong">{BLENDS[blendIdx]}</div>
         </div>
       </div>
 
