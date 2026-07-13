@@ -44,10 +44,13 @@ export default function VolumeViewer3D({
   const idsRef = useRef<any>(null);
   const sourceRef = useRef<NiftiVolumeSource | null>(null);
 
+  const spinRef = useRef<number | null>(null);
+
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [errMsg, setErrMsg] = useState("");
   const [presets, setPresets] = useState<string[]>([]);
   const [preset, setPreset] = useState(defaultPreset);
+  const [spinning, setSpinning] = useState(false);
 
   if (!idsRef.current) {
     const n = ++seq3d;
@@ -63,6 +66,10 @@ export default function VolumeViewer3D({
     const ids = idsRef.current;
 
     const teardown = () => {
+      if (spinRef.current != null) {
+        cancelAnimationFrame(spinRef.current);
+        spinRef.current = null;
+      }
       const cs = csRef.current;
       try {
         cs?.tools.ToolGroupManager.destroyToolGroup(ids.toolGroupId);
@@ -181,10 +188,65 @@ export default function VolumeViewer3D({
     } catch {}
   };
 
+  const getVp = () => {
+    try { return engineRef.current?.getViewport(idsRef.current.viewportId); } catch { return null; }
+  };
+
+  const resetView = () => {
+    const vp = getVp();
+    try { vp?.resetCamera(); vp?.render(); } catch {}
+  };
+
+  // Auto-spin showcase: rotate the camera azimuth a little each frame.
+  const toggleSpin = () => {
+    if (spinRef.current != null) {
+      cancelAnimationFrame(spinRef.current);
+      spinRef.current = null;
+      setSpinning(false);
+      return;
+    }
+    setSpinning(true);
+    const step = () => {
+      const vp = getVp();
+      try {
+        const cam = vp?.getCamera?.();
+        if (cam) {
+          // rotate position around the focal point (azimuth)
+          const a = 0.012;
+          const fp = cam.focalPoint, pos = cam.position;
+          const dx = pos[0] - fp[0], dz = pos[2] - fp[2];
+          const nx = dx * Math.cos(a) - dz * Math.sin(a);
+          const nz = dx * Math.sin(a) + dz * Math.cos(a);
+          vp.setCamera({ ...cam, position: [fp[0] + nx, pos[1], fp[2] + nz] });
+          vp.render();
+        }
+      } catch {}
+      spinRef.current = requestAnimationFrame(step);
+    };
+    spinRef.current = requestAnimationFrame(step);
+  };
+
+  const snapshot = () => {
+    const vp = getVp();
+    try {
+      const canvas = vp?.getCanvas?.();
+      if (!canvas) return;
+      const a = document.createElement("a");
+      a.href = canvas.toDataURL("image/png");
+      a.download = `${fileType}-3d.png`;
+      a.click();
+    } catch {}
+  };
+
+  const btn = "rounded-md border border-panel-border px-2.5 py-1 text-xs text-muted transition-colors hover:bg-panel-card hover:text-white";
+
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-panel-border/50 bg-panel-hi px-4 py-2.5">
-        <span className="text-sm text-muted">Drag to rotate - right-drag to zoom</span>
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-panel-border/50 bg-panel-hi px-4 py-2.5">
+        <span className="mr-2 text-sm text-muted">Drag to rotate - right-drag zoom</span>
+        <button className={btn} onClick={toggleSpin}>{spinning ? "Stop spin" : "Auto-spin"}</button>
+        <button className={btn} onClick={resetView}>Reset view</button>
+        <button className={btn} onClick={snapshot}>Snapshot</button>
         {presets.length > 0 && (
           <label className="ml-auto flex items-center gap-2 text-xs text-muted">
             Preset

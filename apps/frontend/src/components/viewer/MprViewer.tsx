@@ -58,6 +58,7 @@ export default function MprViewer({
   const [activeTool, setActiveTool] = useState("Crosshairs");
   const [colormapIdx, setColormapIdx] = useState(0);
   const [blendIdx, setBlendIdx] = useState(0);
+  const [invert, setInvert] = useState(false);
   const [showRefLines, setShowRefLines] = useState(true);
   const [readout, setReadout] = useState<{ x: number; y: number; z: number; v: number } | null>(null);
 
@@ -374,16 +375,46 @@ export default function MprViewer({
     } catch {}
   };
 
-  const resetCameras = () => {
+  const eachViewport = (fn: (vp: any) => void) => {
     const engine = engineRef.current;
     const ids = idsRef.current;
     if (!engine) return;
     [ids.axial, ids.sag, ids.cor].forEach((vid) => {
+      try { fn(engine.getViewport(vid)); } catch {}
+    });
+  };
+
+  const resetCameras = () => {
+    rotationRef.current = 0;
+    setInvert(false);
+    setBlendIdx(0);
+    eachViewport((vp) => {
+      vp.resetCamera();
+      try { vp.setProperties({ invert: false }); } catch {}
+      try { vp.setRotation?.(0); } catch {}
       try {
-        const vp = engine.getViewport(vid);
-        vp.resetCamera();
-        vp.render();
+        const cam = vp.getCamera();
+        vp.setCamera({ ...cam, flipHorizontal: false, flipVertical: false });
       } catch {}
+      vp.render();
+    });
+  };
+
+  const toggleInvert = () => {
+    const next = !invert;
+    setInvert(next);
+    eachViewport((vp) => { vp.setProperties({ invert: next }); vp.render(); });
+  };
+
+  const flip = (axis: "h" | "v") => {
+    eachViewport((vp) => {
+      const cam = vp.getCamera();
+      vp.setCamera(
+        axis === "h"
+          ? { ...cam, flipHorizontal: !cam.flipHorizontal }
+          : { ...cam, flipVertical: !cam.flipVertical }
+      );
+      vp.render();
     });
   };
 
@@ -416,6 +447,9 @@ export default function MprViewer({
     rotate: svg("M21 12a9 9 0 1 1-3-6.7|M21 3v5h-5"),
     orient: svg("M12 3l8 4-8 4-8-4 8-4z|M4 12l8 4 8-4|M4 17l8 4 8-4"),
     wl: svg("M12 3a9 9 0 1 0 0 18z|M12 3a9 9 0 0 1 0 18"),
+    invert: svg("M12 3a9 9 0 0 0 0 18z|M12 3v18|M3 12h18"),
+    flipH: svg("M12 3v18|M8 7l-4 5 4 5|M16 7l4 5-4 5"),
+    flipV: svg("M3 12h18|M7 8l5-4 5 4|M7 16l5 4 5-4"),
   };
 
   // Toolbar matching the design mockup. Each button -> a real Cornerstone action.
@@ -438,9 +472,13 @@ export default function MprViewer({
     { label: "Colors", icon: "colors", stateful: true, onClick: cycleColormap },
     { label: "Rotation", svg: ICONS.rotate, onClick: rotate },
     { label: "Orientation", svg: ICONS.orient, onClick: cycleOrientation },
+    { label: "Invert", svg: ICONS.invert, onClick: toggleInvert, toggle: invert },
+    { label: "Flip H", svg: ICONS.flipH, onClick: () => flip("h") },
+    { label: "Flip V", svg: ICONS.flipV, onClick: () => flip("v") },
     { label: "Ruler", icon: "ruler", stateful: true, onClick: () => setPrimary(T?.LengthTool.toolName, "Ruler") },
     { label: "Add", icon: "add", stateful: true, onClick: () => setPrimary(T?.ProbeTool.toolName, "Add") },
     { label: "Show", icon: "show", stateful: true, onClick: toggleRefLines, toggle: showRefLines },
+    { label: "Reset", icon: "expand", stateful: false, onClick: resetCameras },
     { label: "Full screen", icon: "fullscreen", stateful: true, onClick: goFullscreen },
     { label: "Comment", icon: "comment", stateful: true, onClick: () => setPrimary(T?.ArrowAnnotateTool.toolName, "Comment") },
     { label: "Save", icon: "save", stateful: true, onClick: saveScreenshot },
